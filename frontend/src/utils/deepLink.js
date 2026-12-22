@@ -20,3 +20,17 @@ export function readDeepLink(params) {
   if (!ref) return null;
   return { ref, accountId: params.get('a') || null };
 }
+
+// The sidebar's mailbox filter in a link: /?box=<text> (hooks/useMailboxFilterUrl.js).
+export function readMailboxFilter(params) {
+  return params?.get('box')?.trim() || '';
+}
+
+// Path, query and hash of `url` (full or relative) with box set to the filter, or removed.
+export function withMailboxFilter(url, filter) {
+  const next = new URL(url, 'https://base.invalid');
+  const box = filter.trim();
+  if (box) next.searchParams.set('box', box);
+  else next.searchParams.delete('box');
+  return `${next.pathname}${next.search}${next.hash}`;
+}

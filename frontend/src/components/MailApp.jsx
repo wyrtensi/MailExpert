@@ -12,7 +12,8 @@ import { googleResultNotifications, oauthMessageToSearchParams, parseOAuthResult
 import { microsoftDeviceReconnectTarget } from '../utils/microsoftOAuth.js';
 import { isMailboxBrowserOAuthProvider, mailboxBrowserOAuthNotification } from '../utils/mailboxBrowserOAuth.js';
 import { setPending, pendingMarkReadMap, completedMarkReadMap } from '../utils/pendingReads.js';
-import { readDeepLink } from '../utils/deepLink.js';
+import { readDeepLink, withMailboxFilter } from '../utils/deepLink.js';
+import { useMailboxFilterUrl } from '../hooks/useMailboxFilterUrl.js';
 import { buildKeyMap, buildModKeyMap, getEffectiveShortcuts, getGroupedActions, parseModKey, modLabel, SPECIAL_KEYS, SPECIAL_KEY_LABELS } from '../utils/defaultShortcuts.js';
 import Sidebar from './Sidebar.jsx';
 import MessageList from './MessageList.jsx';
@@ -39,6 +40,15 @@ const ComposeModal = lazy(() => import('./ComposeModal.jsx'));
 const AdminPanel   = lazy(() => import('./AdminPanel.jsx'));
 const AddAccountDialog = lazy(() => import('./AddAccountDialog.jsx'));
 const ElectronNotificationBridge = lazy(() => import('./ElectronNotificationBridge.jsx'));
+
+// The app's own address for history entries: it keeps the mailbox filter (?box=).
+const appUrl = () => withMailboxFilter('/', useStore.getState().accountFilter);
+// Safari counts pushState with replaceState against one limit, and typing in the filter spends it.
+const pushAppEntry = (kind) => {
+  try {
+    history.pushState({ mailexpert: kind }, '', appUrl());
+  } catch { /* without the entry, Back leaves the app instead of closing the letter */ }
+};
 
 // Read + atomically clear the deep-link the service worker persisted on a
 // notification tap (shared IndexedDB store 'mailexpert-nav'). Fully guarded so any
@@ -139,6 +149,8 @@ export default function MailApp() {
   const [showShortcutHelp, setShowShortcutHelp] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const isMobile = useMobile();
+  // Before the effects below: they write the address and need the filter from the link.
+  useMailboxFilterUrl(isMobile);
   const sidebarDragRef = useRef(null);
   const sidebarResizeRef = useRef(null);
   const listResizeRef = useRef(null);
@@ -287,7 +299,7 @@ export default function MailApp() {
     const prev = prevMessageIdRef.current;
     prevMessageIdRef.current = selectedMessageId;
     if (selectedMessageId && !prev) {
-      history.pushState({ mailexpert: 'message' }, '', '/');
+      pushAppEntry('message');
     }
   }, [isMobile, selectedMessageId]);
 
@@ -298,13 +310,13 @@ export default function MailApp() {
     // The handler re-pushes it after every popstate so back swipes always land
     // inside the app rather than exiting the PWA and showing a blank Safari page.
     if (window.navigator.standalone && history.state?.mailexpert !== 'guard') {
-      history.pushState({ mailexpert: 'guard' }, '', '/');
+      pushAppEntry('guard');
     }
     const handler = (event) => {
       // A back gesture with the dialog open closes the dialog, not the letter behind it.
       if (useStore.getState().showAddAccountDialog) {
         useStore.getState().closeAddAccount();
-        if (selectedMessageIdRef.current) history.pushState({ mailexpert: 'message' }, '', '/');
+        if (selectedMessageIdRef.current) pushAppEntry('message');
       } else if (selectedMessageIdRef.current) {
         setSelectedMessage(null);
       }
@@ -312,7 +324,7 @@ export default function MailApp() {
       // during that popstate can make iOS PWA history gestures temporarily stop
       // delivering taps, so only re-arm when the user has backed past the guard.
       if (window.navigator.standalone && event.state?.mailexpert !== 'guard') {
-        history.pushState({ mailexpert: 'guard' }, '', '/');
+        pushAppEntry('guard');
       }
     };
     window.addEventListener('popstate', handler);
@@ -387,7 +399,7 @@ export default function MailApp() {
     if (deepLink) {
       sessionStorage.removeItem('mailexpert_deep_link_id');
       sessionStorage.removeItem('mailexpert_deep_link_account');
-      history.replaceState(null, '', window.location.pathname);
+      history.replaceState(null, '', withMailboxFilter(window.location.pathname, useStore.getState().accountFilter));
       openDeepLinkMessage(deepLink.ref, deepLink.accountId);
     }
     consumePendingDeepLink();
@@ -754,14 +766,14 @@ export default function MailApp() {
     if (mailboxOAuthToast) addNotification(mailboxOAuthToast);
 
     if (oauthError) {
-      window.history.replaceState({}, '', '/');
+      window.history.replaceState({}, '', appUrl());
       // The Microsoft redirect flow is not set up: reconnect that mailbox by device code instead.
       const deviceReconnect = microsoftDeviceReconnectTarget({
         type: 'oauth_error', error: oauthError, provider: params.get('oauth_provider'), account: params.get('oauth_account'),
       });
       if (deviceReconnect) useStore.getState().requestMsDeviceReconnect(deviceReconnect);
     } else if (provider) {
-      window.history.replaceState({}, '', '/');
+      window.history.replaceState({}, '', appUrl());
       reconcileAccounts();
       // A Google mailbox is added from the dialog over the current mail view, which is kept; the
       // other providers still land on the accounts settings.
@@ -770,12 +782,12 @@ export default function MailApp() {
         setShowAdmin(true);
       }
     } else if (oidcSuccess) {
-      window.history.replaceState({}, '', '/');
+      window.history.replaceState({}, '', appUrl());
       if (oidcSuccess === 'linked') {
         addNotification({ type: 'info', title: t('admin.ssoLinked.title'), body: t('admin.ssoLinked.body') });
       }
     } else if (oidcError) {
-      window.history.replaceState({}, '', '/');
+      window.history.replaceState({}, '', appUrl());
       addNotification({ type: 'error', title: t('admin.ssoError.title'), body: oidcError });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

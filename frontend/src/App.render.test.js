@@ -226,3 +226,27 @@ describe('App - no-access screen recovery', () => {
     assert.equal(dom.window.location.hash, '#signed-out');
   });
 });
+
+describe('App - a ?box= link opened signed out', () => {
+  beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
+
+  test('signed_out_keeps_box for after the sign-in', async () => {
+    dom.window.history.replaceState(null, '', '/?box=jane');
+    await mountApp([UNAUTH]);
+    assert.equal(sessionStorage.getItem('mailexpert_box'), 'jane');
+  });
+
+  test('a failed or reloaded sign-in page keeps the stashed one', async () => {
+    sessionStorage.setItem('mailexpert_box', 'jane');
+    dom.window.history.replaceState(null, '', '/login?auth_error=access_denied');
+    await mountApp([UNAUTH]);
+    assert.equal(sessionStorage.getItem('mailexpert_box'), 'jane');
+  });
+
+  test('a later load without box drops the stashed one', async () => {
+    sessionStorage.setItem('mailexpert_box', 'jane');
+    dom.window.history.replaceState(null, '', '/');
+    await mountApp([UNAUTH]);
+    assert.equal(sessionStorage.getItem('mailexpert_box'), null);
+  });
+});

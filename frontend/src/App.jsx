@@ -14,7 +14,7 @@ import { signOut } from './utils/signOut.js';
 import { isDemoMode } from './demo/mode.js';
 import { demoDeleteEnabled, demoRole } from './utils/demoRole.js';
 import { needsLanguageChoice } from './utils/language.js';
-import { readDeepLink } from './utils/deepLink.js';
+import { readDeepLink, readMailboxFilter } from './utils/deepLink.js';
 import MailApp from './components/MailApp.jsx';
 import LockScreen from './components/LockScreen.jsx';
 
@@ -187,6 +187,11 @@ export default function App() {
           if (deepLink.accountId) sessionStorage.setItem('mailexpert_deep_link_account', deepLink.accountId);
           else sessionStorage.removeItem('mailexpert_deep_link_account');
         }
+        // The sign-in redirect drops the query; hooks/useMailboxFilterUrl.js restores it.
+        const box = readMailboxFilter(params);
+        if (box) sessionStorage.setItem('mailexpert_box', box);
+        // A failed or reloaded sign-in page is still the same sign-in: keep the value.
+        else if (window.location.pathname !== '/login') sessionStorage.removeItem('mailexpert_box');
         const resetToken = params.get('reset_token');
         if (resetToken) sessionStorage.setItem('mailexpert_reset_token', resetToken);
         setUser(null);

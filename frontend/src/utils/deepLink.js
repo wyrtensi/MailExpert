@@ -32,5 +32,6 @@ export function withMailboxFilter(url, filter) {
   const box = filter.trim();
   if (box) next.searchParams.set('box', box);
   else next.searchParams.delete('box');
-  return `${next.pathname}${next.search}${next.hash}`;
+  // @ is legal in a query: keep the address readable. A literal %40 is %2540 here and stays.
+  return `${next.pathname}${next.search.replaceAll('%40', '@')}${next.hash}`;
 }

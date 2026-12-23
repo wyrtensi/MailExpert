@@ -2,7 +2,6 @@ import express from 'express';
 import session from 'express-session';
 import cors from 'cors';
 import { createServer } from 'http';
-import { WebSocketServer } from 'ws';
 import { RedisStore } from 'connect-redis';
 import './loadEnv.js';
 import { redisClient } from './services/redis.js';
@@ -70,7 +69,7 @@ import { encryptExistingCredentials, query } from './services/db.js';
 import { runMigrations } from './services/migrations.js';
 import { parseVCard } from './utils/vcard.js';
 import { reloadAuthSettings } from './services/authLimiter.js';
-import { closeUserSockets, setupWebSocket } from './services/websocket.js';
+import { closeUserSockets, createWebSocketServer, setupWebSocket } from './services/websocket.js';
 import { ImapManager } from './services/imapManager.js';
 import { loadSyncSettings } from './services/syncSettings.js';
 import { APP_VERSION } from './services/appVersion.js';
@@ -91,7 +90,7 @@ const app = express();
 // depends on the deployment: TRUST_PROXY, see utils/trustProxy.js.
 app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
 const httpServer = createServer(app);
-const wss = new WebSocketServer({ server: httpServer });
+const wss = createWebSocketServer(httpServer);
 
 // Redis — connect the shared client before any route or session middleware uses it.
 await redisClient.connect();

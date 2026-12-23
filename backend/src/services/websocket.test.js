@@ -1,5 +1,7 @@
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { createServer } from 'node:http';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { WebSocket } from 'ws';
 
 vi.mock('./diagnosticsRing.js', () => ({ recordWsConnect: vi.fn(), recordWsDisconnect: vi.fn() }));
 vi.mock('./auth/userIdentity.js', () => ({ findUserByEmail: vi.fn(), loadUserById: vi.fn() }));
@@ -8,7 +10,9 @@ vi.mock('./auth/cloudflareAccess.js', () => ({
   verifyCloudflareAccessToken: vi.fn(),
 }));
 
-import { authorizeSocketUser, closeUserSockets, setupWebSocket } from './websocket.js';
+import {
+  authorizeSocketUser, closeUserSockets, createWebSocketServer, setupWebSocket,
+} from './websocket.js';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -261,5 +265,43 @@ describe('WebSocket origins', () => {
     expect(connect('https://mail.example.com').close).not.toHaveBeenCalled();
     expect(connect('https://direct.example.com').close).not.toHaveBeenCalled();
     expect(connect('https://evil.example.com').close).toHaveBeenCalledWith(1008, 'Forbidden');
+  });
+});
+
+describe('createWebSocketServer on a real server and client', () => {
+  let server, wss, client;
+
+  // The session lookup never answers: what a peer that has not signed in can reach.
+  async function open() {
+    server = createServer();
+    wss = createWebSocketServer(server);
+    setupWebSocket(wss, () => {});
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    client = new WebSocket(`ws://127.0.0.1:${server.address().port}`);
+    client.on('error', () => {});
+    await once(client, 'open');
+  }
+
+  afterEach(async () => {
+    client.terminate();
+    for (const ws of wss.clients) ws.terminate();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it('answers the panel ping', async () => {
+    await open();
+    client.send(JSON.stringify({ type: 'ping' }));
+    const [data] = await once(client, 'message');
+    expect(JSON.parse(data)).toEqual({ type: 'pong' });
+  });
+
+  it('drops a message over 4 KiB before it is finished', async () => {
+    await open();
+    const closed = once(client, 'close');
+    client.send('a'.repeat(4 * 1024), { fin: false });
+    client.send('a', { fin: false });
+    const [code] = await closed;
+    // 1009 from ws; 1006 if the terminate() in the error handler resets the socket first.
+    expect([1009, 1006]).toContain(code);
   });
 });

@@ -1,3 +1,4 @@
+import { WebSocketServer } from 'ws';
 import { recordWsConnect, recordWsDisconnect } from './diagnosticsRing.js';
 import { getPublicOrigins } from '../utils/publicOrigins.js';
 import { getAuthSettings } from './auth/authSettings.js';
@@ -71,6 +72,11 @@ function reloadSession(req) {
     if (typeof req.session?.reload !== 'function') return resolve(null);
     req.session.reload((err) => resolve(err ? null : req.session));
   });
+}
+
+export function createWebSocketServer(server) {
+  // The panel only sends {"type":"ping"}; ws would otherwise buffer 100 MiB for a peer not signed in.
+  return new WebSocketServer({ server, maxPayload: 4 * 1024 });
 }
 
 export function setupWebSocket(wss, sessionMiddleware, { authorize = authorizeSocketUser } = {}) {
